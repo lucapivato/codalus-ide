@@ -72,6 +72,7 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Controls.WebView" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <!-- The headless mode (codalus mcp with a folder, M60b): the shell without a window, on the platform the UI tests use. -->

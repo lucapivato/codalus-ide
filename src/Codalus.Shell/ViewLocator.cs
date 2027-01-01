@@ -25,6 +25,7 @@ public sealed class ViewLocator : IDataTemplate
         CustomizeDocument document => new PaneHost(document, new CustomizeView { DataContext = document.ViewModel }),
         EnvironmentDocument document => new PaneHost(document, new EnvironmentView { DataContext = document.ViewModel }),
         StartPageDocument document => new PaneHost(document, new StartPageView { DataContext = document.ViewModel }),
+        WebViewProbeDocument document => new PaneHost(document, document.View),
         CodeEditorDocument document => EditorHost(document),
         DiffDocument document => new PaneHost(document, document.View = new DiffView(document.ViewModel, document.Font)),
         PackageManagerDocument document => new PaneHost(document, new PackageManagerView { DataContext = document.ViewModel }),

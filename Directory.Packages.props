@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup Label="UI">
     <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageVersion Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
     <!-- The shell's headless mode (codalus mcp with a folder, M60b) runs on Avalonia's headless platform, as the UI tests do. -->

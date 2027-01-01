@@ -364,6 +364,10 @@ internal static partial class BuiltIns
         Add("workbench.profiles.export", "Export Profile…", "Profiles", Ui(() => shell.ExportSettingsAsync()));
         Add("workbench.profiles.import", "Import Profile…", "Profiles", Ui(() => shell.ImportProfileAsync()));
 
+        // An experiment (WebViewProbe.cs): a web view in a document tab.
+        Add("developer.webViewProbe", "Web View Test", "Developer", Ui(() => shell.Layout.OpenDocument(
+            shell.Layout.FindDocument<Views.WebViewProbeDocument>(Views.WebViewProbeDocument.DocumentId) ?? new Views.WebViewProbeDocument())));
+
         // Helpers for plugins (not in the palette): plugins reach shell features through commands.
         Add("workbench.openExternal", "Open URL", "Developer", async (args, _) =>
         {
