@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Avalonia.Controls;
@@ -29,7 +31,7 @@ public sealed class WebViewProbeDocument : ShellDocument
 }
 
 /// <summary>The page, with what it and the shell told each other written to standard output as <c>[webview-probe]</c> lines.</summary>
-public sealed class WebViewProbeView : DockPanel
+public sealed class WebViewProbeView : Panel
 {
     private const string Page = """
         <!doctype html><html><head><meta charset="utf-8"><style>
@@ -54,8 +56,15 @@ public sealed class WebViewProbeView : DockPanel
 
     private readonly NativeWebView _web = new() { Background = Brushes.White };
 
+    /// <summary>What the page looked like when something in-window opened over it; under the web view, which covers it.</summary>
+    private readonly Image _picture = new() { Stretch = Stretch.Fill };
+
+    private ShellHost? _shell;
+    private bool _covering;
+
     public WebViewProbeView()
     {
+        Children.Add(_picture);
         _web.AdapterCreated += (_, _) => Log($"adapter created: {_web.AdapterInfo}");
         _web.AdapterDestroyed += (_, _) => Log("adapter destroyed");
         _web.NavigationCompleted += (_, e) => Log($"navigation completed: {e.IsSuccess}");
@@ -63,6 +72,80 @@ public sealed class WebViewProbeView : DockPanel
         Children.Add(_web);
         Current = this;
         _web.NavigateToString(Page);
+    }
+
+    /// <summary>On Linux, puts the page's picture in its place while a dialog or the palette is open in the window.</summary>
+    public void StandInFor(ShellHost shell)
+    {
+        if (!OperatingSystem.IsLinux() || _shell is not null)
+        {
+            return;
+        }
+
+        _shell = shell;
+        shell.Dialogs.PropertyChanged += OnOverlayChanged;
+        shell.Palette.PropertyChanged += OnOverlayChanged;
+    }
+
+    private bool IsCovered => _shell is { } shell && (shell.Dialogs.IsOpen || shell.Palette.IsOpen);
+
+    private void OnOverlayChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == "IsOpen")
+        {
+            _ = Dispatcher.UIThread.InvokeAsync(CoverAsync);
+        }
+    }
+
+    private async Task CoverAsync()
+    {
+        if (!IsCovered)
+        {
+            _web.IsVisible = true;
+            return;
+        }
+
+        if (_covering || !_web.IsVisible)
+        {
+            return;
+        }
+
+        _covering = true;
+        try
+        {
+            var started = Stopwatch.GetTimestamp();
+            if (await WebViewSnapshot.TakeAsync(_web).ConfigureAwait(true) is { } picture)
+            {
+                (_picture.Source as IDisposable)?.Dispose();
+                _picture.Source = picture;
+                Log($"picture of the page: {picture.PixelSize} for {Bounds.Size}, {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms");
+            }
+            else
+            {
+                Log("no picture of the page");
+            }
+
+            if (TopLevel.GetTopLevel(this) is { } window)
+            {
+                // Without these, one black frame shows between the web view going and the picture being drawn.
+                WebViewSnapshot.KeepPixelsWhenUncovered(window);
+                await NextFrameAsync(window).ConfigureAwait(true);
+                await NextFrameAsync(window).ConfigureAwait(true);
+            }
+
+            _web.IsVisible = !IsCovered; // it may have closed meanwhile
+        }
+        finally
+        {
+            _covering = false;
+        }
+    }
+
+    private static Task NextFrameAsync(TopLevel window)
+    {
+        var drawn = new TaskCompletionSource();
+        window.RequestAnimationFrame(_ => drawn.SetResult());
+        return drawn.Task;
     }
 
     [SuppressMessage("Design", "CA1031", Justification = "Each system's web view throws its own; the experiment reports it.")]
@@ -97,6 +180,7 @@ public sealed class WebViewProbeView : DockPanel
             var document = new WebViewProbeDocument();
             await Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(true); // after the file of --open, which takes the front
             shell.Layout.OpenDocument(document);
+            document.View.StandInFor(shell);
             await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(true);
             await ShotAsync("1-page").ConfigureAwait(true);
             if (Current is { } view)
@@ -107,13 +191,25 @@ public sealed class WebViewProbeView : DockPanel
             await ShotAsync("2-message").ConfigureAwait(true);
             var dialog = shell.Dialogs.ConfirmAsync("Dialog over a web view", "Is this dialog in front of the page?", "Yes");
             await ShotAsync("3-dialog").ConfigureAwait(true);
-            Current?._web.IsVisible = false;
-            await ShotAsync("4-dialog-page-hidden").ConfigureAwait(true);
-            Current?._web.IsVisible = true;
+            if (!OperatingSystem.IsLinux()) // there the picture stands in
+            {
+                Current?._web.IsVisible = false;
+                await ShotAsync("4-dialog-page-hidden").ConfigureAwait(true);
+                Current?._web.IsVisible = true;
+            }
+
             Log($"dialog already closed by a key: {dialog.IsCompleted}");
             shell.Dialogs.Cancel();
             await dialog.ConfigureAwait(true);
             await ShotAsync("5-dialog-closed").ConfigureAwait(true);
+            if (OperatingSystem.IsLinux())
+            {
+                shell.ShowCommandPalette();
+                await ShotAsync("5b-palette").ConfigureAwait(true);
+                await ShotAsync("5c-palette-closed").ConfigureAwait(true);
+                Log($"text after both: {await document.View._web.InvokeScript("document.getElementById('t').value").ConfigureAwait(true)}");
+            }
+
             shell.OpenSettings();
             await ShotAsync("6-other-tab").ConfigureAwait(true);
             shell.Layout.OpenDocument(document);
